@@ -1,0 +1,7 @@
+<svg width="64" height="64" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <rect width="64" height="64" rx="32" fill="white" shape-rendering="crispEdges"/>
+        <rect width="64" height="64" rx="32" stroke="#E2E2E2" shape-rendering="crispEdges"/>
+        <line x1="24.5" y1="39.5" x2="40" y2="39.5" stroke="black"/>
+        <line x1="24.5" y1="32" x2="40" y2="32" stroke="black"/>
+        <line x1="24.5" y1="24.5" x2="40" y2="24.5" stroke="black"/>
+</svg>

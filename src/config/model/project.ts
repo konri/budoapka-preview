@@ -1,0 +1,8 @@
+export enum ProjectState {
+  CREATED = 'CREATED',
+  ACTIVE = 'ACTIVE',
+  FINISHED = 'FINISHED',
+  CANCELED = 'CANCELED',
+  ARCHIVED = 'ARCHIVED',
+  ON_HOLD = 'ON_HOLD',
+}

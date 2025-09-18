@@ -1,0 +1,2143 @@
+From 347a5188c7acef4675d17a4b00ec5d9344ebc32a Mon Sep 17 00:00:00 2001
+From: Konrad Hopek <konradhopek@gmail.com>
+Date: Wed, 3 Sep 2025 23:13:33 +0200
+Subject: [PATCH] implement notifications
+
+---
+ app.json                                      |   4 +-
+ src/apollo/queries/clientRequest.schema.ts    |  59 ++
+ src/apollo/queries/expense.schema.ts          |  60 ++
+ src/apollo/queries/reviews.schema.ts          |  56 ++
+ src/apollo/queries/shoppingList.schema.ts     |  77 +-
+ .../notifications/CLIENT_REQUESTS/index.tsx   | 103 +++
+ .../notifications/EXPENSES/index.tsx          | 100 +++
+ .../notifications/REVIEWS/index.tsx           | 100 +++
+ .../notifications/SHARE/index.tsx             |  47 ++
+ .../notifications/SHOPPING_LIST/index.tsx     |  27 +-
+ .../notifications/list/NotificationItem.tsx   |   6 +-
+ .../(withDrawer)/notifications/list/index.tsx |   3 +
+ src/app/_layout.tsx                           |  23 +-
+ .../ActionService/ActionServiceProvider.tsx   |  83 +++
+ src/components/Header/HeaderMenu.tsx          |  15 +-
+ .../OverviewScreen/AddCommentModal.tsx        |  10 +-
+ .../OverviewScreen/AddCommentView.tsx         |  17 +-
+ .../OverviewScreen/CommentsView.tsx           |  17 +-
+ src/components/OverviewScreen/Feed.tsx        |  15 +-
+ .../OverviewScreen/FeedOverview.tsx           |  13 +-
+ .../OverviewScreen/TaskOverview.tsx           |  11 +-
+ src/components/QRModal/QRModal.tsx            |   2 +-
+ src/components/ReviewContent/ReviewItem.tsx   |   8 +
+ .../ShoppingItemInnerModal.tsx                | 701 ++++++++++++++++++
+ .../ShoppingListContent/ShoppingItemModal.tsx |  12 +-
+ src/config/model/screens.ts                   |   5 +-
+ src/services/notification.ts                  |   6 +-
+ 27 files changed, 1516 insertions(+), 64 deletions(-)
+ create mode 100644 src/app/(withDrawer)/notifications/CLIENT_REQUESTS/index.tsx
+ create mode 100644 src/app/(withDrawer)/notifications/EXPENSES/index.tsx
+ create mode 100644 src/app/(withDrawer)/notifications/REVIEWS/index.tsx
+ create mode 100644 src/app/(withDrawer)/notifications/SHARE/index.tsx
+ create mode 100644 src/components/ActionService/ActionServiceProvider.tsx
+ create mode 100644 src/components/ShoppingListContent/ShoppingItemInnerModal.tsx
+
+diff --git a/app.json b/app.json
+index ca097bc..488b98a 100644
+--- a/app.json
++++ b/app.json
+@@ -2,7 +2,7 @@
+   "expo": {
+     "name": "Budoapka",
+     "slug": "houstrac",
+-    "version": "2.0.",
++    "version": "2.0.3",
+     "orientation": "portrait",
+     "icon": "./src/assets/img/appIcon.png",
+     "scheme": "houstrac",
+@@ -36,7 +36,7 @@
+       "usesAppleSignIn": true
+     },
+     "android": {
+-      "versionCode": 24,
++      "versionCode": 25,
+       "adaptiveIcon": {
+         "foregroundImage": "./src/assets/img/splash.png",
+         "backgroundColor": "#EB590D"
+diff --git a/src/apollo/queries/clientRequest.schema.ts b/src/apollo/queries/clientRequest.schema.ts
+index 5b01eec..9c6775a 100644
+--- a/src/apollo/queries/clientRequest.schema.ts
++++ b/src/apollo/queries/clientRequest.schema.ts
+@@ -111,7 +111,66 @@ export const GET_ALL_CLIENT_REQUESTS_BY_PROJECT = gql`
+             filePreview
+           }
+         }
++        isExpired
++        isCompanyExpired
++        createdAt
+       }
+     }
+   }
+ `
++export const GET_CLIENT_REQUEST_BY_ID = gql`
++  query GetClientRequestById($id: String!) {
++    getClientRequestById(id: $id) {
++        id
++        creator {
++          name
++          picture
++        }
++        project {
++          name
++          color
++          company {
++            id
++            name
++            logo {
++              filePath
++            }
++          }
++        }
++        assigneeOwner {
++          name
++          picture
++        }
++        description
++        isExpired
++        isCompanyExpired
++        uploadedFiles {
++          fileName
++          filePath
++          filePreview
++        }
++        createdAt
++        comments {
++          id
++          createdAt
++          comment
++          user {
++            picture
++            name
++          }
++          uploadedFiles {
++            fileName
++            filePath
++            filePreview
++          }
++        }
++        isExpired
++        isCompanyExpired
++        createdAt
++    }
++  }
++`
++
++export interface GetClientRequestByIdResponse {
++  getClientRequestById: ClientRequestDTO
++}
+diff --git a/src/apollo/queries/expense.schema.ts b/src/apollo/queries/expense.schema.ts
+index 724bf3f..484a385 100644
+--- a/src/apollo/queries/expense.schema.ts
++++ b/src/apollo/queries/expense.schema.ts
+@@ -143,7 +143,67 @@ export const GET_EXPENSES = gql`
+             filePreview
+           }
+         }
++        isExpired
++        isCompanyExpired
++        createdAt
+       }
+     }
+   }
+ `
++export interface GetExpenseByIdResponse {
++  getExpenseById: ExpenseDTO
++}
++
++export const GET_EXPENSE_BY_ID = gql`
++  query GetExpenseById($id: String!) {
++    getExpenseById(id: $id) {
++       id
++        userBy {
++          name
++          picture
++        }
++        creator {
++          name
++          picture
++        }
++        project {
++          name
++          color
++          company {
++            id
++            name
++            logo {
++              filePath
++            }
++          }
++        }
++        type
++        title
++        description
++        price
++        uploadedFiles {
++          fileName
++          filePath
++          filePreview
++        }
++        createdAt
++        comments {
++          id
++          createdAt
++          comment
++          user {
++            picture
++            name
++          }
++          uploadedFiles {
++            fileName
++            filePath
++            filePreview
++          }
++        }
++        isExpired
++        isCompanyExpired
++        createdAt
++    }
++  }
++`
+\ No newline at end of file
+diff --git a/src/apollo/queries/reviews.schema.ts b/src/apollo/queries/reviews.schema.ts
+index 9912911..9424311 100644
+--- a/src/apollo/queries/reviews.schema.ts
++++ b/src/apollo/queries/reviews.schema.ts
+@@ -205,3 +205,59 @@ export const GET_MY_REVIEW_PER_PROJECT = gql`
+     }
+   }
+ `
++
++export interface GetReviewByIdResponse {
++  getReviewById: ReviewDTO
++}
++
++export const GET_REVIEW_BY_ID = gql`
++  query GetReviewById($id: String!) {
++    getReviewById(id: $id) {
++     id
++      rating
++      comment
++      incognito
++      createdAt
++      user {
++        id
++        name
++        picture
++      }
++      project {
++        id
++        name
++        color
++        company {
++          id
++          name
++          logo {
++            filePath
++          }
++        }
++      }
++      uploadedFiles {
++        id
++        filePath
++        fileName
++        filePreview
++      }
++      comments {
++        id
++        comment
++        createdAt
++        user {
++          id
++          name
++          email
++          picture
++        }
++        uploadedFiles {
++          id
++          filePath
++          fileName
++          filePreview
++        }
++      }
++    }
++  }
++`
+diff --git a/src/apollo/queries/shoppingList.schema.ts b/src/apollo/queries/shoppingList.schema.ts
+index d15e099..16522a8 100644
+--- a/src/apollo/queries/shoppingList.schema.ts
++++ b/src/apollo/queries/shoppingList.schema.ts
+@@ -112,34 +112,65 @@ export const REMOVE_SHOPPING_ITEM = gql`
+   }
+ `
+ export const GET_SHOPPING_ITEM_BY_ID = gql`
+-  query GetShopingItemById($id: String!) {
+-    getShopingItemById(id: $id) {
+-      id
+-      name
+-      user {
+-        id
+-        name
+-        picture
+-      }
+-      project {
++  query GetShoppingItemPerId($id: String!) {
++    getShoppingItemPerId(id: $id) {
+         id
++        user {
++          id
++          name
++          picture
++        }
++        project {
++          id
++          name
++          color
++          company {
++            id
++            name
++            logo {
++              filePath
++            }
++          }
++        }
+         name
+-        color
+-        company {
++        price
++        quantity
++        link
++        description
++        promotion
++        isPurchased
++        thumbnailUrl
++        tags {
+           id
+           name
+-          logo {
++        }
++        thumbnailFile {
++          id
++          filePath
++          fileName
++          filePreview
++        }
++        comments {
++          id
++          comment
++          createdAt
++          user {
++            id
++            name
++            email
++            picture
++          }
++          uploadedFiles {
++            id
+             filePath
++            fileName
++            filePreview
+           }
+         }
+-      }
+-      price
+-      quantity
+-      link
+-      description
+-      promotion
+-      isPurchased
+-      thumbnailUrl
++        isExpired
++        isCompanyExpired
++        createdAt
++      
+     }
+   }
+ `
+@@ -180,6 +211,10 @@ export interface AllGetShoppingListPerProject {
+   items: ShoppingItemDTO[]
+ }
+ 
++export interface GetShoppingItemPerIdResponse {
++  getShoppingItemPerId: ShoppingItemDTO
++}
++
+ export interface GetShoppingListPerProjectResponse {
+   getShopingListPerProject: AllGetShoppingListPerProject
+ }
+diff --git a/src/app/(withDrawer)/notifications/CLIENT_REQUESTS/index.tsx b/src/app/(withDrawer)/notifications/CLIENT_REQUESTS/index.tsx
+new file mode 100644
+index 0000000..1724f62
+--- /dev/null
++++ b/src/app/(withDrawer)/notifications/CLIENT_REQUESTS/index.tsx
+@@ -0,0 +1,103 @@
++import { ScrollView, View } from 'react-native'
++import { SafeAreaView } from 'react-native-safe-area-context'
++import HeaderNav from '@components/shared/HeaderNav'
++import { Spinner } from '@ui-kitten/components'
++import React, { useCallback, useEffect } from 'react'
++import { useTranslation } from 'react-i18next'
++import { useLocalSearchParams, useRouter } from 'expo-router'
++import { useQuery } from '@apollo/client'
++import {
++  isNotificationToScreen,
++  NotificationClickContent,
++} from '@/services/notification'
++import { useNotificationContext } from '@components/Notifications/NotificationProvider'
++import { Screens } from '@config/model/screens'
++import Toast from 'react-native-toast-message'
++import Text from '@components/shared/Text'
++import { TextVariantTypes } from '@constants/textVariants'
++import Feed, { FeedType } from '@components/OverviewScreen/Feed'
++import {
++  GET_FEED_BY_ID,
++  GetFeedByIdResponse,
++} from '@/apollo/queries/journal.schema'
++import { GET_CLIENT_REQUEST_BY_ID, GetClientRequestByIdResponse } from '@/apollo/queries/clientRequest.schema'
++
++const FeedNotificationScreen = () => {
++  const { t } = useTranslation()
++  const router = useRouter()
++  const goBack = useCallback(() => {
++    if (router.canGoBack()) {
++      router.back()
++    }
++  }, [])
++
++  const { notificationType, notificationId } = useNotificationContext()
++
++  const { notification: notificationRaw } = useLocalSearchParams<{
++    notification?: string
++  }>()
++
++  const notification = JSON.parse(
++    notificationRaw || '',
++  ) as NotificationClickContent
++
++  const { data, error, loading, refetch } = useQuery<GetClientRequestByIdResponse>(
++    GET_CLIENT_REQUEST_BY_ID,
++    {
++      variables: {
++        id: notification?.data?.clientRequestId,
++      },
++    },
++  )
++
++  useEffect(() => {
++    if (
++      notificationId &&
++      notificationType &&
++      isNotificationToScreen(Screens.CLIENT_REQUESTS, notificationType)
++    ) {
++      refetch()
++    }
++  }, [notificationType, notificationId])
++
++  useEffect(() => {
++    if (error) {
++      Toast.show({
++        type: 'error',
++        text1: t('Projects.errorTitle'),
++        position: 'bottom',
++      })
++    }
++    console.error(JSON.stringify(error))
++  }, [error])
++
++  return (
++    <View className="flex-1 bg-mainBg">
++      <View className="px-7">
++        <HeaderNav label={notification.title} goBackCallback={goBack} />
++      </View>
++      {!loading && !error && data?.getClientRequestById && (
++        <ScrollView showsVerticalScrollIndicator={false} className="scrollbar-hide">
++          <Feed
++            type={FeedType.CLIENT_REQUEST}
++            {...data?.getClientRequestById}
++            refetchFeeds={refetch}
++          />
++        </ScrollView>
++      )}
++
++      {!loading && error && (
++        <View className="pt-3 flex-col px-5">
++          <Text variant={TextVariantTypes.DEFAULT_17}>
++            {notification.title}
++          </Text>
++          <Text variant={TextVariantTypes.NEUTRAL_14}>{notification.body}</Text>
++        </View>
++      )}
++
++      {loading && <View className="w-full h-full justify-center items-center"><Spinner status={'warning'} /></View>}
++    </View>
++  )
++}
++
++export default FeedNotificationScreen
+diff --git a/src/app/(withDrawer)/notifications/EXPENSES/index.tsx b/src/app/(withDrawer)/notifications/EXPENSES/index.tsx
+new file mode 100644
+index 0000000..6c5c6a0
+--- /dev/null
++++ b/src/app/(withDrawer)/notifications/EXPENSES/index.tsx
+@@ -0,0 +1,100 @@
++import { ScrollView, View } from 'react-native'
++import { SafeAreaView } from 'react-native-safe-area-context'
++import HeaderNav from '@components/shared/HeaderNav'
++import { Spinner } from '@ui-kitten/components'
++import React, { useCallback, useEffect } from 'react'
++import { useTranslation } from 'react-i18next'
++import { useLocalSearchParams, useRouter } from 'expo-router'
++import { useQuery } from '@apollo/client'
++import {
++  isNotificationToScreen,
++  NotificationClickContent,
++} from '@/services/notification'
++import { useNotificationContext } from '@components/Notifications/NotificationProvider'
++import { Screens } from '@config/model/screens'
++import Toast from 'react-native-toast-message'
++import Text from '@components/shared/Text'
++import { TextVariantTypes } from '@constants/textVariants'
++import Feed, { FeedType } from '@components/OverviewScreen/Feed'
++
++import { GET_EXPENSE_BY_ID, GetExpenseByIdResponse } from '@/apollo/queries/expense.schema'
++
++const ExpensesNotificationScreen = () => {
++  const { t } = useTranslation()
++  const router = useRouter()
++  const goBack = useCallback(() => {
++    if (router.canGoBack()) {
++      router.back()
++    }
++  }, [])
++
++  const { notificationType, notificationId } = useNotificationContext()
++
++  const { notification: notificationRaw } = useLocalSearchParams<{
++    notification?: string
++  }>()
++
++  const notification = JSON.parse(
++    notificationRaw || '',
++  ) as NotificationClickContent
++
++  const { data, error, loading, refetch } = useQuery<GetExpenseByIdResponse>(
++    GET_EXPENSE_BY_ID,
++    {
++      variables: {
++        id: notification?.data?.expenseId,
++      },
++    },
++  )
++
++  useEffect(() => {
++    if (
++      notificationId &&
++      notificationType &&
++      isNotificationToScreen(Screens.EXPENSES, notificationType)
++    ) {
++      refetch()
++    }
++  }, [notificationType, notificationId])
++
++  useEffect(() => {
++    if (error) {
++      Toast.show({
++        type: 'error',
++        text1: t('Projects.errorTitle'),
++        position: 'bottom',
++      })
++    }
++    console.error(JSON.stringify(error))
++  }, [error])
++
++  return (
++    <View className="flex-1 bg-mainBg">
++      <View className="px-7">
++        <HeaderNav label={notification.title} goBackCallback={goBack} />
++      </View>
++      {!loading && !error && data?.getExpenseById && (
++        <ScrollView showsVerticalScrollIndicator={false} className="scrollbar-hide">
++          <Feed
++            {...data?.getExpenseById}
++            type={FeedType.EXPENSE}
++            refetchFeeds={refetch}
++          />
++        </ScrollView>
++      )}
++
++      {!loading && error && (
++        <View className="pt-3 flex-col px-5">
++          <Text variant={TextVariantTypes.DEFAULT_17}>
++            {notification.title}
++          </Text>
++          <Text variant={TextVariantTypes.NEUTRAL_14}>{notification.body}</Text>
++        </View>
++      )}
++
++      {loading && <View className="w-full h-full justify-center items-center"><Spinner status={'warning'} /></View>}
++    </View>
++  )
++}
++
++export default ExpensesNotificationScreen
+diff --git a/src/app/(withDrawer)/notifications/REVIEWS/index.tsx b/src/app/(withDrawer)/notifications/REVIEWS/index.tsx
+new file mode 100644
+index 0000000..d8265df
+--- /dev/null
++++ b/src/app/(withDrawer)/notifications/REVIEWS/index.tsx
+@@ -0,0 +1,100 @@
++import { ScrollView, View } from 'react-native'
++import { SafeAreaView } from 'react-native-safe-area-context'
++import HeaderNav from '@components/shared/HeaderNav'
++import { Spinner } from '@ui-kitten/components'
++import React, { useCallback, useEffect } from 'react'
++import { useTranslation } from 'react-i18next'
++import { useLocalSearchParams, useRouter } from 'expo-router'
++import { useQuery } from '@apollo/client'
++import {
++  isNotificationToScreen,
++  NotificationClickContent,
++} from '@/services/notification'
++import { useNotificationContext } from '@components/Notifications/NotificationProvider'
++import { Screens } from '@config/model/screens'
++import Toast from 'react-native-toast-message'
++import Text from '@components/shared/Text'
++import { TextVariantTypes } from '@constants/textVariants'
++import Feed, { FeedType } from '@components/OverviewScreen/Feed'
++
++import { GET_REVIEW_BY_ID, GetReviewByIdResponse } from '@/apollo/queries/reviews.schema'
++
++const ReviewNotificationScreen = () => {
++  const { t } = useTranslation()
++  const router = useRouter()
++  const goBack = useCallback(() => {
++    if (router.canGoBack()) {
++      router.back()
++    }
++  }, [])
++
++  const { notificationType, notificationId } = useNotificationContext()
++
++  const { notification: notificationRaw } = useLocalSearchParams<{
++    notification?: string
++  }>()
++
++  const notification = JSON.parse(
++    notificationRaw || '',
++  ) as NotificationClickContent
++
++  const { data, error, loading, refetch } = useQuery<GetReviewByIdResponse>(
++    GET_REVIEW_BY_ID,
++    {
++      variables: {
++        id: notification?.data?.reviewId,
++      },
++    },
++  )
++
++  useEffect(() => {
++    if (
++      notificationId &&
++      notificationType &&
++      isNotificationToScreen(Screens.REVIEWS, notificationType)
++    ) {
++      refetch()
++    }
++  }, [notificationType, notificationId])
++
++  useEffect(() => {
++    if (error) {
++      Toast.show({
++        type: 'error',
++        text1: t('Projects.errorTitle'),
++        position: 'bottom',
++      })
++    }
++    console.error(JSON.stringify(error))
++  }, [error])
++
++  return (
++    <View className="flex-1 bg-mainBg">
++      <View className="px-7">
++        <HeaderNav label={notification.title} goBackCallback={goBack} />
++      </View>
++      {!loading && !error && data?.getReviewById && (
++        <ScrollView showsVerticalScrollIndicator={false} className="scrollbar-hide">
++          <Feed
++            type={FeedType.REVIEW}
++            {...data?.getReviewById}
++            refetchFeeds={refetch}
++          />
++        </ScrollView>
++      )}
++
++      {!loading && error && (
++        <View className="pt-3 flex-col px-5">
++          <Text variant={TextVariantTypes.DEFAULT_17}>
++            {notification.title}
++          </Text>
++          <Text variant={TextVariantTypes.NEUTRAL_14}>{notification.body}</Text>
++        </View>
++      )}
++
++      {loading && <View className="w-full h-full justify-center items-center"><Spinner status={'warning'} /></View>}
++    </View>
++  )
++}
++
++export default ReviewNotificationScreen
+diff --git a/src/app/(withDrawer)/notifications/SHARE/index.tsx b/src/app/(withDrawer)/notifications/SHARE/index.tsx
+new file mode 100644
+index 0000000..3dff0c0
+--- /dev/null
++++ b/src/app/(withDrawer)/notifications/SHARE/index.tsx
+@@ -0,0 +1,47 @@
++import { View } from 'react-native'
++import HeaderNav from '@components/shared/HeaderNav'
++import React, { useCallback } from 'react'      
++import { useLocalSearchParams, useRouter } from 'expo-router'
++import {
++  NotificationClickContent,
++} from '@/services/notification'
++import Text from '@components/shared/Text'
++import { TextVariantTypes } from '@constants/textVariants'
++
++
++const ShareNotificationScreen = () => {
++  const router = useRouter()
++  const goBack = useCallback(() => {
++    if (router.canGoBack()) {
++      router.back()
++    }
++  }, [])
++
++
++  const { notification: notificationRaw } = useLocalSearchParams<{
++    notification?: string
++  }>()
++
++  const notification = JSON.parse(
++    notificationRaw || '',
++  ) as NotificationClickContent
++
++
++  return (
++    <View className="flex-1 bg-mainBg">
++      <View className="px-7">
++        <HeaderNav label={notification.title} goBackCallback={goBack} />
++      </View>
++      
++        <View className="pt-3 flex-col px-5">
++          <Text variant={TextVariantTypes.DEFAULT_17}>
++            {notification.title}
++          </Text>
++          <Text variant={TextVariantTypes.NEUTRAL_14}>{notification.body}</Text>
++        </View>
++
++    </View>
++  )
++}
++
++export default ShareNotificationScreen
+diff --git a/src/app/(withDrawer)/notifications/SHOPPING_LIST/index.tsx b/src/app/(withDrawer)/notifications/SHOPPING_LIST/index.tsx
+index 2dc2685..62ccab5 100644
+--- a/src/app/(withDrawer)/notifications/SHOPPING_LIST/index.tsx
++++ b/src/app/(withDrawer)/notifications/SHOPPING_LIST/index.tsx
+@@ -15,11 +15,9 @@ import { Screens } from '@config/model/screens'
+ import Toast from 'react-native-toast-message'
+ import Text from '@components/shared/Text'
+ import { TextVariantTypes } from '@constants/textVariants'
+-import Feed, { FeedType } from '@components/OverviewScreen/Feed'
+-import {
+-  GET_TASK_BY_ID,
+-  GetTaskByIdQueryResponse,
+-} from '@/apollo/queries/tasks.schema'
++
++import { GET_SHOPPING_ITEM_BY_ID, GetShoppingItemPerIdResponse } from '@/apollo/queries/shoppingList.schema'
++import ShoppingItemInnerModal from '@/components/ShoppingListContent/ShoppingItemInnerModal'
+ 
+ const ShoppingListNotificationScreen = () => {
+   const { t } = useTranslation()
+@@ -40,11 +38,11 @@ const ShoppingListNotificationScreen = () => {
+     notificationRaw || '',
+   ) as NotificationClickContent
+ 
+-  const { data, error, loading, refetch } = useQuery<GetTaskByIdQueryResponse>(
+-    GET_TASK_BY_ID,
++  const { data, error, loading, refetch } = useQuery<GetShoppingItemPerIdResponse>(
++    GET_SHOPPING_ITEM_BY_ID,
+     {
+       variables: {
+-        id: notification?.data?.taskId,
++        id: notification?.data?.shoppingItemId,
+       },
+     },
+   )
+@@ -75,12 +73,15 @@ const ShoppingListNotificationScreen = () => {
+       <View className="px-7">
+         <HeaderNav label={notification.title} goBackCallback={goBack} />
+       </View>
+-      {!loading && !error && data?.getTaskById && (
++      {!loading && !error && data?.getShoppingItemPerId && (
+         <ScrollView showsVerticalScrollIndicator={false} className="scrollbar-hide">
+-          <Feed
+-            type={FeedType.TASK}
+-            {...data?.getTaskById}
+-            refetchFeeds={refetch}
++          <ShoppingItemInnerModal
++            {...data?.getShoppingItemPerId}
++            setShowCamera={() => {}}
++            addComments
++            editModeAllowed={false}
++            setIsOpen={() => {}}
++            refetch={refetch}
+           />
+         </ScrollView>
+       )}
+diff --git a/src/app/(withDrawer)/notifications/list/NotificationItem.tsx b/src/app/(withDrawer)/notifications/list/NotificationItem.tsx
+index 442d310..4597990 100644
+--- a/src/app/(withDrawer)/notifications/list/NotificationItem.tsx
++++ b/src/app/(withDrawer)/notifications/list/NotificationItem.tsx
+@@ -16,6 +16,7 @@ import { Pressable, View } from 'react-native'
+ import { MARK_AS_READ_NOTIFICATION, NotificationDto } from '@/apollo/queries/notifications.schema'
+ import { NotificationClickContent, NotificationTypeToScreen } from '@/services/notification'
+ import { useTruncateName } from '@/services/useTruncateName'
++import { Action, useActionServiceContext } from '@/components/ActionService/ActionServiceProvider'
+ 
+ interface NotificationItemProps extends NotificationDto {}
+ 
+@@ -31,6 +32,8 @@ export const NotificationItem = ({
+ }: NotificationItemProps) => {
+   const router = useRouter()
+   const [markAsReadNotification] = useMutation(MARK_AS_READ_NOTIFICATION)
++  const { executeAction } = useActionServiceContext() // ✅ Move hook to top level
++  
+   const onPressNotification = useCallback(() => {
+     const remoteNotification: NotificationClickContent = {
+       title,
+@@ -48,9 +51,10 @@ export const NotificationItem = ({
+         variables: { id },
+       }).then(() => {
+         console.log('mark as read for notification', notification)
++        executeAction(Action.NOTIFICATION_AMOUNT_UPDATED)
+       })
+     }
+-  }, [])
++  }, [executeAction, markAsReadNotification, router, id, title, body, additionalParams])
+ 
+   const truncatedName = useTruncateName(creator?.name || '', 20)
+   return (
+diff --git a/src/app/(withDrawer)/notifications/list/index.tsx b/src/app/(withDrawer)/notifications/list/index.tsx
+index 46d81be..67689f3 100644
+--- a/src/app/(withDrawer)/notifications/list/index.tsx
++++ b/src/app/(withDrawer)/notifications/list/index.tsx
+@@ -29,6 +29,7 @@ import {
+ import Text from "@components/shared/Text";
+ import { TextVariantTypes } from "@constants/textVariants";
+ import AddProjectIcon from "@assets/icons/add_project.svg";
++import { Action, useActionServiceContext } from '@/components/ActionService/ActionServiceProvider'
+ 
+ interface NotificationListScreenProps {
+   projectId?: string
+@@ -38,6 +39,7 @@ const NotificationListScreen = ({ projectId }: NotificationListScreenProps) => {
+   const [loadingMore, setLoadingMore] = useState(false)
+   const [refreshing, setRefreshing] = useState(false)
+   const [rawState, setRawState] = useState<NotificationDto[]>([])
++  const { executeAction } = useActionServiceContext()
+ 
+   const [markAsReadAll] = useMutation(MARK_AS_READ_ALL_NOTIFICATION)
+   const { notificationType, notificationId } = useNotificationContext()
+@@ -66,6 +68,7 @@ const NotificationListScreen = ({ projectId }: NotificationListScreenProps) => {
+             text1: t('NotificationList.markedAsReadAll'),
+             position: 'bottom',
+           })
++          executeAction(Action.NOTIFICATION_AMOUNT_UPDATED)
+           refetch()
+         })
+         .catch((err) => {
+diff --git a/src/app/_layout.tsx b/src/app/_layout.tsx
+index 8125eda..6efbc41 100644
+--- a/src/app/_layout.tsx
++++ b/src/app/_layout.tsx
+@@ -31,6 +31,7 @@ import AppTitleAnimation from '@components/HelloScreen/AppTitleAnimation'
+ import { useAppStore } from '@store/app'
+ import QRScanner from '@components/Members/QRScanner'
+ import CameraComponent from '@components/shared/CameraComponent'
++import ActionServiceProvider from '@/components/ActionService/ActionServiceProvider'
+ 
+ const SafeAreaApp = () => {
+   const { drawerOpen } = useDrawerServiceContext()
+@@ -42,14 +43,12 @@ const SafeAreaApp = () => {
+     <>
+       {isQRScannerOpen && <QRScanner />}
+       {isCameraOpen && <CameraComponent />}
+-             <SafeAreaView
+-         edges={['top', 'left', 'right']}
+-         style={{ flex: 1 }}
+-         className={colorSafeArea}
+-       >
+-         {/* Header with error boundary */}
+-         <Header />
+-         <ActionSheetProvider>
++      <SafeAreaView
++        edges={['top']}
++        className={`flex-1 ${colorSafeArea}`}
++      >
++        <Header />
++        <ActionSheetProvider>
+           <NotificationProvider>
+             <Stack
+               screenOptions={{
+@@ -191,9 +190,11 @@ const Layout = () => {
+       <AppTitleAnimation />
+       <ApolloProvider client={apolloClient}>
+         <ApplicationProvider {...eva} theme={eva.light}>
+-          <DrawerServiceProvider>
+-            <SafeAreaApp />
+-          </DrawerServiceProvider>
++          <ActionServiceProvider>
++            <DrawerServiceProvider>
++              <SafeAreaApp />
++            </DrawerServiceProvider>
++          </ActionServiceProvider>
+         </ApplicationProvider>
+       </ApolloProvider>
+       <Toast
+diff --git a/src/components/ActionService/ActionServiceProvider.tsx b/src/components/ActionService/ActionServiceProvider.tsx
+new file mode 100644
+index 0000000..3079c3e
+--- /dev/null
++++ b/src/components/ActionService/ActionServiceProvider.tsx
+@@ -0,0 +1,83 @@
++import React, {
++  useCallback,
++  createContext,
++  memo,
++  useContext,
++  useRef,
++} from 'react'
++
++type ActionCallback = () => void
++type ActionCallbacks = {
++  [key: string]: ActionCallback
++}
++
++export enum Action {
++  NOTIFICATION_AMOUNT_UPDATED = 'notificationAmountUpdated',
++}
++
++type ActionServiceContextType = {
++  // Generic action callback system
++  setActionCallback: (action: string, callback: ActionCallback) => void
++  clearActionCallback: (action: string) => void
++  executeAction: (action: string, ...args: any[]) => void
++}
++
++const ActionServiceContext = createContext<ActionServiceContextType>({
++  setActionCallback: () => {
++    throw new Error('setActionCallback() not implemented')
++  },
++  clearActionCallback: () => {
++    throw new Error('clearActionCallback() not implemented')
++  },
++  executeAction: () => {
++    throw new Error('executeAction() not implemented')
++  },
++})
++
++const ActionServiceProvider = memo(
++  ({ children }: { children: React.ReactNode }) => {
++    const actionCallbacksRef = useRef<ActionCallbacks>({})
++
++    const setActionCallback = useCallback((action: string, callback: ActionCallback) => {
++      actionCallbacksRef.current[action] = callback
++    }, [])
++
++    const clearActionCallback = useCallback((action: string) => {
++      delete actionCallbacksRef.current[action]
++    }, [])
++
++    const executeAction = useCallback((action: string, ...args: any[]) => {
++      if (actionCallbacksRef.current[action]) {
++        actionCallbacksRef.current[action]()
++      }
++    }, [])
++
++    return (
++      <ActionServiceContext.Provider
++        value={{
++          setActionCallback,
++          clearActionCallback,
++          executeAction,
++        }}
++      >
++        {children}
++      </ActionServiceContext.Provider>
++    )
++  },
++)
++
++export const useActionServiceContext = () => {
++  const { 
++    setActionCallback,
++    clearActionCallback,
++    executeAction,
++  } = useContext(ActionServiceContext)
++  
++  return {
++    setActionCallback,
++    clearActionCallback,
++    executeAction,
++  }
++}
++
++export default ActionServiceProvider
+diff --git a/src/components/Header/HeaderMenu.tsx b/src/components/Header/HeaderMenu.tsx
+index c7650e7..6f4363a 100644
+--- a/src/components/Header/HeaderMenu.tsx
++++ b/src/components/Header/HeaderMenu.tsx
+@@ -8,6 +8,7 @@ import { useTranslation } from 'react-i18next'
+ import { Pressable, ScrollView, View } from 'react-native'
+ 
+ import { GetNotificationListCountQueryResponse } from '@/apollo/queries/notifications.schema'
++import { Action, useActionServiceContext } from '../ActionService/ActionServiceProvider'
+ 
+ export interface HeaderItem {
+   slug: string
+@@ -21,12 +22,24 @@ interface NotificationIconProps {
+   projectId?: string
+ }
+ export const NotificationIcon = ({ query, projectId }: NotificationIconProps) => {
+-  const { data: notificationCountData } = useQuery<GetNotificationListCountQueryResponse>(query, {
++  const { data: notificationCountData, refetch } = useQuery<GetNotificationListCountQueryResponse>(query, {
+     fetchPolicy: 'no-cache',
+     variables: {
+       projectId,
+     },
+   })
++  const { setActionCallback, clearActionCallback } = useActionServiceContext()
++
++  useEffect(() => {
++    setActionCallback(Action.NOTIFICATION_AMOUNT_UPDATED, () => {
++      console.log('Notification amount updated!')
++      refetch()
++    })
++
++    return () => {
++      clearActionCallback(Action.NOTIFICATION_AMOUNT_UPDATED)
++    }
++  }, [setActionCallback, clearActionCallback, refetch]) 
+   const amount = useMemo(() => {
+     if (notificationCountData?.unreadNotificationCount) {
+       return notificationCountData?.unreadNotificationCount.count > 99
+diff --git a/src/components/OverviewScreen/AddCommentModal.tsx b/src/components/OverviewScreen/AddCommentModal.tsx
+index 012f650..59aba32 100644
+--- a/src/components/OverviewScreen/AddCommentModal.tsx
++++ b/src/components/OverviewScreen/AddCommentModal.tsx
+@@ -23,6 +23,7 @@ import { CREATE_SHOPPING_ITEM_COMMENT } from '@/apollo/queries/shoppingList.sche
+ interface AddCommentModalProps {
+   isOpen: boolean
+   setIsModalOpen: (isOpen: boolean) => void
++  setIsCameraOpen: (isOpen: boolean) => void
+   type: FeedType
+   project: string
+   feedTitle: string
+@@ -30,15 +31,20 @@ interface AddCommentModalProps {
+   refetchFeeds: () => void
+   onAddComment?: (comment: any) => void
+   scrollingRef?: React.RefObject<ScrollView>
++  commentText: string
++  setCommentText: (text: string) => void
+ }
+ 
+ const AddCommentEdit = ({
+                            setIsModalOpen,
+                            scrollingRef,
++                           setIsCameraOpen,
+                            type,
+                            id,
+                            refetchFeeds,
+                            onAddComment,
++                           commentText,
++                           setCommentText,
+                          }: AddCommentModalProps) => {
+   const { t } = useTranslation()
+   const targetViewRef = useRef<View>(null)
+@@ -88,7 +94,7 @@ const AddCommentEdit = ({
+   const clearUploadedFilesStore = useUploadFilesStore((state) => state.clearStore)
+   const clearUploadedFiles = useUploadFilesStore((state) => state.clearStore)
+ 
+-  const [commentText, setCommentText] = useState('')
++
+ 
+   const canAddComment = useMemo(
+       () => !!commentText && uploadedFilesWithIds.length === uploadedFiles.length,
+@@ -170,7 +176,7 @@ const AddCommentEdit = ({
+           />
+           </Animated.View>
+ 
+-          <FilePicker setIsOpen={setIsModalOpen} />
++          <FilePicker setIsOpen={setIsCameraOpen} />
+         </View>
+ 
+         <View className="w-full flex-row justify-between">
+diff --git a/src/components/OverviewScreen/AddCommentView.tsx b/src/components/OverviewScreen/AddCommentView.tsx
+index 704e049..5943aa1 100644
+--- a/src/components/OverviewScreen/AddCommentView.tsx
++++ b/src/components/OverviewScreen/AddCommentView.tsx
+@@ -15,6 +15,11 @@ interface AddCommentViewProps {
+   onAddComment?: (comment: any) => void
+   scrollingRef?: React.RefObject<ScrollView>
+   addComments?: boolean
++  setIsCameraOpen: (isOpen: boolean) => void
++  commentText: string
++  setCommentText: (text: string) => void
++  isAddCommentModalOpen: boolean
++  setIsAddCommentModalOpen: (isOpen: boolean) => void
+ }
+ 
+ const AddCommentView = ({
+@@ -23,26 +28,32 @@ const AddCommentView = ({
+   feedTitle,
+   feedId,
+   refetchFeeds,
++  setIsCameraOpen,
+   scrollingRef,
+   onAddComment,
+-                          addComments = true
++  addComments = true,
++  commentText,
++  setCommentText,
++  isAddCommentModalOpen,
++  setIsAddCommentModalOpen
+ }: AddCommentViewProps) => {
+   const { t } = useTranslation()
+ 
+-  const [isAddCommentModalOpen, setIsAddCommentModalOpen] = useState(false)
+-
+   if (isAddCommentModalOpen) {
+     return (
+       <AddCommentEdit
+         type={type}
+         isOpen={isAddCommentModalOpen}
+         setIsModalOpen={setIsAddCommentModalOpen}
++        setIsCameraOpen={setIsCameraOpen}
+         project={project}
+         feedTitle={feedTitle}
+         scrollingRef={scrollingRef}
+         id={feedId}
+         refetchFeeds={refetchFeeds}
+         onAddComment={onAddComment}
++        commentText={commentText}
++        setCommentText={setCommentText}
+       />
+     )
+   }
+diff --git a/src/components/OverviewScreen/CommentsView.tsx b/src/components/OverviewScreen/CommentsView.tsx
+index 28b0d3b..ff61dca 100644
+--- a/src/components/OverviewScreen/CommentsView.tsx
++++ b/src/components/OverviewScreen/CommentsView.tsx
+@@ -26,6 +26,11 @@ interface CommentsViewProps {
+   onAddComment?: (comment: FeedComment) => void
+   addComments?: boolean
+   scrollingRef?: React.RefObject<ScrollView>
++  setIsCameraOpen: (isOpen: boolean) => void
++  commentText: string
++  setCommentText: (text: string) => void
++  isAddCommentModalOpen: boolean
++  setIsAddCommentModalOpen: (isOpen: boolean) => void
+ }
+ 
+ const CommentsView = ({
+@@ -37,7 +42,12 @@ const CommentsView = ({
+                         refetchFeeds,
+                         addComments = true,
+                         scrollingRef,
+-                        onAddComment
++                        onAddComment,
++                        setIsCameraOpen,
++                        commentText,
++                        setCommentText,
++                        isAddCommentModalOpen,
++                        setIsAddCommentModalOpen
+                       }: CommentsViewProps) => {
+   const { t } = useTranslation()
+   const [isRestCommentsOpen, setIsRestCommentsOpen] = useState(false)
+@@ -106,7 +116,12 @@ const CommentsView = ({
+             feedId={feedId}
+             refetchFeeds={refetchFeeds}
+             onAddComment={onAddComment}
++            setIsCameraOpen={setIsCameraOpen}
+             scrollingRef={scrollingRef}
++            commentText={commentText}
++            setCommentText={setCommentText}
++            isAddCommentModalOpen={isAddCommentModalOpen}
++            setIsAddCommentModalOpen={setIsAddCommentModalOpen}
+         />
+       </>
+   )
+diff --git a/src/components/OverviewScreen/Feed.tsx b/src/components/OverviewScreen/Feed.tsx
+index 18f15bd..0f5cfcc 100644
+--- a/src/components/OverviewScreen/Feed.tsx
++++ b/src/components/OverviewScreen/Feed.tsx
+@@ -28,7 +28,7 @@ import { useRouter } from 'expo-router'
+ import i18n from 'i18next'
+ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+ import { Trans, useTranslation } from 'react-i18next'
+-import { Image, Pressable, TextInput, View } from 'react-native'
++import { Image, Pressable, ScrollView, TextInput, View } from 'react-native'
+ import Animated, {
+   useAnimatedStyle,
+   useSharedValue,
+@@ -137,6 +137,12 @@ const Feed = (props: FeedProps) => {
+   const addFiles = useUploadFilesStore((state) => state.addFiles)
+   const clearUploadedFilesStore = useUploadFilesStore((state) => state.clearStore)
+ 
++  const [showCamera, setShowCamera] = useState(false)
++  const scrollRef = useRef<ScrollView>(null)
++  const [commentText, setCommentText] = useState('')
++  const [isAddCommentModalOpen, setIsAddCommentModalOpen] = useState(false)
++
++  
+   const [isDescriptionOpen, setIsDescriptionOpen] = useState(false)
+   const [isGalleryOpen, setIsGalleryOpen] = useState(false)
+   const [initialGalleryItemIndex, setInitialGalleryItemIndex] = useState(0)
+@@ -602,6 +608,13 @@ const Feed = (props: FeedProps) => {
+                     feedTitle={title}
+                     feedId={id}
+                     refetchFeeds={refetchFeeds}
++                    setIsCameraOpen={(isOpen) => setShowCamera(!isOpen)}
++                    scrollingRef={scrollRef}
++                    commentText={commentText}
++                    setCommentText={setCommentText}
++                    isAddCommentModalOpen={isAddCommentModalOpen}
++                    setIsAddCommentModalOpen={setIsAddCommentModalOpen}
++                  
+                 />
+             )}
+ 
+diff --git a/src/components/OverviewScreen/FeedOverview.tsx b/src/components/OverviewScreen/FeedOverview.tsx
+index 0d29b3b..b0f7913 100644
+--- a/src/components/OverviewScreen/FeedOverview.tsx
++++ b/src/components/OverviewScreen/FeedOverview.tsx
+@@ -129,6 +129,7 @@ const FeedOverview = ({
+   const { t } = useTranslation()
+   const router = useRouter()
+ 
++  const [showCamera, setShowCamera] = useState(false)
+   const scrollRef = useRef<ScrollView>(null)
+ 
+   const date = new Date(createdAt)
+@@ -169,6 +170,8 @@ const FeedOverview = ({
+   const [showAssigneeModal, setShowAssigneeModal] = useState(false)
+   const initialRender = useRef(true)
+   const [loading, setLoading] = useState(false)
++  const [commentText, setCommentText] = useState('')
++  const [isAddCommentModalOpen, setIsAddCommentModalOpen] = useState(false)
+ 
+   const onClear = () => {
+     setDueDateState(undefined)
+@@ -607,8 +610,9 @@ const FeedOverview = ({
+   ])
+   const truncatedName = useTruncateName(creator.name, 20)
+   return (
+-    <Modal animationType="slide" transparent>
+-      <View className="flex-1 bg-black/50 backdrop-blur-sm">
++    <Modal animationType="slide" transparent visible={isOpen && !showCamera}
++    >
++      <View className={`flex-1 bg-black/50 backdrop-blur-sm`}>
+         <KeyboardAvoidingView 
+           behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+           style={{ flex: 1 }}
+@@ -709,7 +713,12 @@ const FeedOverview = ({
+                     feedTitle={title}
+                     feedId={id}
+                     refetchFeeds={refetchFeeds}
++                    setIsCameraOpen={(isOpen) => setShowCamera(!isOpen)}
+                     scrollingRef={scrollRef}
++                    commentText={commentText}
++                    setCommentText={setCommentText}
++                    isAddCommentModalOpen={isAddCommentModalOpen}
++                    setIsAddCommentModalOpen={setIsAddCommentModalOpen}
+                   />
+                 )}
+               </View>
+diff --git a/src/components/OverviewScreen/TaskOverview.tsx b/src/components/OverviewScreen/TaskOverview.tsx
+index bea2c38..e0caa20 100644
+--- a/src/components/OverviewScreen/TaskOverview.tsx
++++ b/src/components/OverviewScreen/TaskOverview.tsx
+@@ -74,6 +74,10 @@ const TaskOverview = ({
+   const { t } = useTranslation()
+   const router = useRouter()
+ 
++  const [showCamera, setShowCamera] = useState(false)
++  const [commentText, setCommentText] = useState('')
++  const [isAddCommentModalOpen, setIsAddCommentModalOpen] = useState(false)
++
+   const sortedTags = tags && tags.length ? [...tags] : []
+   sortedTags.sort((a, b) => a.name.localeCompare(b.name))
+ 
+@@ -498,7 +502,7 @@ const TaskOverview = ({
+   ])
+ 
+   return (
+-    <Modal animationType="slide" transparent visible={isOpen}>
++    <Modal animationType="slide" transparent visible={isOpen && !showCamera}>
+        <KeyboardAvoidingView 
+           behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+           style={{ flex: 1 }}
+@@ -541,6 +545,11 @@ const TaskOverview = ({
+                   feedTitle={title}
+                   feedId={id}
+                   scrollingRef={scrollingRef}
++                  setIsCameraOpen={(isOpen) => setShowCamera(!isOpen)}
++                  commentText={commentText}
++                  setCommentText={setCommentText}
++                  isAddCommentModalOpen={isAddCommentModalOpen}
++                  setIsAddCommentModalOpen={setIsAddCommentModalOpen}
+                   refetchFeeds={refetchTaskAfterAddComment}
+                 />
+               </View>
+diff --git a/src/components/QRModal/QRModal.tsx b/src/components/QRModal/QRModal.tsx
+index 2b7249a..6bb7fe7 100644
+--- a/src/components/QRModal/QRModal.tsx
++++ b/src/components/QRModal/QRModal.tsx
+@@ -94,8 +94,8 @@ const QRModal = () => {
+ 
+           <View className="justify-center my-8">
+             <QRCode
+-              size={isMobile ? modalWidth - 100 : 200}
+               value={accountId || ''}
++              size={200}
+             />
+           </View>
+ 
+diff --git a/src/components/ReviewContent/ReviewItem.tsx b/src/components/ReviewContent/ReviewItem.tsx
+index 314c503..65e7f4d 100644
+--- a/src/components/ReviewContent/ReviewItem.tsx
++++ b/src/components/ReviewContent/ReviewItem.tsx
+@@ -100,6 +100,9 @@ const ReviewItem = ({
+   const [isGalleryOpen, setIsGalleryOpen] = useState(false)
+   const [initialGalleryItemIndex, setInitialGalleryItemIndex] = useState(0)
+   const [images, setImages] = useState<UploadedFileDto[]>([])
++  const [showCamera, setShowCamera] = useState(false)
++  const [commentText, setCommentText] = useState('')
++  const [isAddCommentModalOpen, setIsAddCommentModalOpen] = useState(false)
+ 
+   // task update
+   const [updateReviewRequest] = useMutation(UPDATE_REVIEW)
+@@ -358,6 +361,11 @@ const ReviewItem = ({
+             feedTitle=""
+             feedId={id}
+             refetchFeeds={refetch}
++            setIsCameraOpen={setShowCamera}
++            commentText={commentText}
++            setCommentText={setCommentText}
++            isAddCommentModalOpen={isAddCommentModalOpen}
++            setIsAddCommentModalOpen={setIsAddCommentModalOpen}
+           />
+         </View>
+       </View>
+diff --git a/src/components/ShoppingListContent/ShoppingItemInnerModal.tsx b/src/components/ShoppingListContent/ShoppingItemInnerModal.tsx
+new file mode 100644
+index 0000000..582e7af
+--- /dev/null
++++ b/src/components/ShoppingListContent/ShoppingItemInnerModal.tsx
+@@ -0,0 +1,701 @@
++import { useMutation } from '@apollo/client'
++import EditSquareIcon from '@assets/icons/edit_square.svg'
++import PurchaseIcon from '@assets/icons/purchaseIcon.webp'
++import TrashIcon from '@assets/icons/redTrashIcon.svg'
++import PrimaryButton from '@components/Button/Button'
++import { formatDate, formatDateHoursAndMinutes, formatDateWithFullDay } from "@components/Filters/DateRangeSelector";
++import CommentsView from '@components/OverviewScreen/CommentsView'
++import { FeedType } from '@components/OverviewScreen/Feed'
++import GalleryView from '@components/OverviewScreen/GalleryView'
++import TagsFeedView from '@components/OverviewScreen/TagsFeedView'
++import { CheckBox } from '@components/RegisterScreen/Checkbox'
++import ImagePicker from '@components/RegisterScreen/ImagePicker'
++import HeaderNav from '@components/shared/HeaderNav'
++import Text from '@components/shared/Text'
++import { TextVariantTypes } from '@constants/textVariants'
++import { useUploadFilesStore } from '@store/uploadFiles'
++import { Spinner } from '@ui-kitten/components'
++import { useRouter } from 'expo-router'
++import i18n from 'i18next'
++import React, { RefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react'
++import { useTranslation } from 'react-i18next'
++import { Image, KeyboardAvoidingView, Linking, Modal, Platform, Pressable, SafeAreaView, ScrollView, TextInput, View } from 'react-native'
++import Toast from 'react-native-toast-message'
++
++import {
++  MAKE_SHOPPING_ITEM_PURCHASED,
++  REMOVE_SHOPPING_ITEM,
++  ShoppingItemDTO,
++  UPDATE_SHOPPING_ITEM,
++} from '@/apollo/queries/shoppingList.schema'
++import { sortByDate, sortComments } from "@/services/dateSort";
++import { isValidUrl } from '@/services/file'
++import { useTruncateName } from '@/services/useTruncateName'
++import ArrowRightIcon from "@assets/icons/arrowRight.svg";
++import CloseIcon from "@assets/icons/closeIcon.svg";
++import MemberAvatar from "@components/CreateProject/MemberAvatar";
++import { UserRole } from "@config/model/userRole";
++import { useUserStore } from "@store/user";
++
++interface Props extends ShoppingItemDTO {
++  editModeAllowed: boolean
++  addComments?: boolean
++  refetch: () => void
++  setIsOpen: (isOpen: boolean) => void
++  setShowCamera: (isOpen: boolean) => void
++}
++
++const ShoppingItemInnerModal = ({
++  id,
++  user: creator,
++  project,
++  name,
++  price,
++  quantity,
++  link,
++  description,
++  promotion,
++  isPurchased,
++  tags,
++  thumbnailUrl,
++  thumbnailFile,
++  comments,
++  isExpired,
++  isCompanyExpired,
++  createdAt,
++  editModeAllowed,
++  addComments = true,
++  setShowCamera,
++  setIsOpen,
++  refetch,
++}: Props) => {
++  const { t } = useTranslation()
++  const router = useRouter()
++
++  const date = new Date(createdAt)
++  const role = useUserStore((state) => state.role)
++
++  const creatorPicture = creator.picture
++  console.log('creatorPicture', creatorPicture)
++
++  const addFiles = useUploadFilesStore((state) => state.addFiles)
++  const clearUploadedFilesStore = useUploadFilesStore((state) => state.clearStore)
++
++  const [nameState, setNameState] = useState(name)
++  const [priceState, setPriceState] = useState<string>(`${price}`)
++  const [quantityState, setQuantityState] = useState(`${quantity}`)
++  const [linkState, setLinkState] = useState(link)
++  const [descriptionState, setDescriptionState] = useState(description)
++  const [promotionState, setPromotionState] = useState(promotion)
++  const [isPurchasedState, setIsPurchasedState] = useState(isPurchased)
++  const [tagsState, setTagsState] = useState(tags)
++  const [updated, setUpdated] = useState(false)
++  const [thumbnailUrlState, setThumbnailUrlState] = useState(thumbnailUrl)
++  const [thumbnailFileState, setThumbnailFileState] = useState<string | null>(
++    thumbnailFile?.id || null
++  )
++  const [sortedComments, setSortedComments] = useState(sortComments(comments || []))
++  const [commentText, setCommentText] = useState('')
++  const [isAddCommentModalOpen, setIsAddCommentModalOpen] = useState(false)
++  const [isDescriptionOpen, setIsDescriptionOpen] = useState(false)
++  const [isGalleryOpen, setIsGalleryOpen] = useState(false)
++  const [initialGalleryItemIndex, setInitialGalleryItemIndex] = useState(0)
++
++  // task update
++  const [updateShoppinItem] = useMutation(UPDATE_SHOPPING_ITEM)
++  const [makePurchasedRequest] = useMutation(MAKE_SHOPPING_ITEM_PURCHASED)
++  const [removeShoppingItem] = useMutation(REMOVE_SHOPPING_ITEM)
++
++  const [editMode, setEditMode] = useState<boolean>(false)
++  const [loading, setLoading] = useState(false)
++
++  const updateReview = () => {
++    setLoading(true)
++    updateShoppinItem({
++      variables: {
++        id,
++        name: nameState,
++        price: parseFloat(priceState || '0'),
++        quantity: parseInt(quantityState || '0', 10),
++        link: linkState,
++        description: descriptionState,
++        promotion: promotionState,
++        isPurchased: isPurchasedState,
++        tags: tagsState.map((tag) => tag.id),
++        thumbnailUrl: thumbnailUrlState,
++        thumbnailFileId: setThumbnailFileState,
++      },
++    })
++      .then(() => {
++        setUpdated(true)
++        Toast.show({
++          type: 'success',
++          text1: t('ShoppingList.item.edit.success', { name }),
++          position: 'bottom',
++        })
++      })
++      .catch((error) => {
++        console.error('update Task', JSON.stringify(error))
++        Toast.show({
++          type: 'error',
++          text1: t('ShoppingList.item.edit.error', { name }),
++          position: 'bottom',
++        })
++      })
++
++      .finally(() => setLoading(false))
++  }
++
++  const onRemoveItem = () => {
++    setLoading(true)
++    removeShoppingItem({
++      variables: {
++        id,
++      },
++    })
++      .then(() => {
++        Toast.show({
++          type: 'success',
++          text1: t('ShoppingList.item.remove.success', { name }),
++          position: 'bottom',
++        })
++        refetch()
++      })
++      .catch((error) => {
++        console.error('remove Task', JSON.stringify(error))
++        Toast.show({
++          type: 'error',
++          text1: t('ShoppingList.item.remove.error', { name }),
++          position: 'bottom',
++        })
++      })
++      .finally(() => setLoading(false))
++  }
++
++  useEffect(() => {
++    setNameState(name)
++    setPriceState(`${price}`)
++    setQuantityState(`${quantity}`)
++    setLinkState(link)
++    setDescriptionState(description)
++    setPromotionState(promotion)
++    setIsPurchasedState(isPurchased)
++    setTagsState(tags)
++    setThumbnailUrlState(thumbnailUrl || '')
++    setThumbnailFileState(thumbnailFile?.id || null)
++  }, [
++    name,
++    price,
++    quantity,
++    link,
++    description,
++    promotion,
++    isPurchased,
++    tags,
++    thumbnailUrl,
++    thumbnailFile,
++  ])
++
++  const makePurchased = () => {
++    setLoading(true)
++    makePurchasedRequest({
++      variables: {
++        id,
++      },
++    })
++      .then(() => {
++        Toast.show({
++          type: 'success',
++          text1: t('ShoppingList.item.makePurchased.success', { name }),
++          position: 'bottom',
++        })
++        setIsPurchasedState(true)
++      })
++      .catch((error) => {
++        console.error('makePurchased Task', JSON.stringify(error))
++        Toast.show({
++          type: 'error',
++          text1: t('ShoppingList.item.makePurchased.error', { name }),
++          position: 'bottom',
++        })
++      })
++      .finally(() => setLoading(false))
++  }
++
++  const scrollingRef = useRef<ScrollView>(null)
++  const saveProjectDetails = () => {
++    updateReview()
++    setEditMode(false)
++  }
++
++  const onEdit = () => {
++    if (editMode) {
++      saveProjectDetails()
++    } else {
++      setEditMode(true)
++    }
++  }
++
++  const closeModal = () => {
++    setIsOpen(false)
++    if (updated) {
++      refetch()
++    }
++    clearUploadedFilesStore()
++    setEditMode(false)
++    setLoading(false)
++  }
++
++  const openGallery = useCallback(
++    (index: number) => {
++      const files = []
++      if (thumbnailUrlState && thumbnailUrlState.length > 0 && isValidUrl(thumbnailUrlState)) {
++        files.push({
++          name: `${name}.jpg` || 'thumbnail.jpg',
++          uri: thumbnailUrlState,
++        })
++      }
++
++      if (thumbnailFileState && thumbnailFile?.fileName && thumbnailFile?.filePath) {
++        files.push({
++          name: thumbnailFile.fileName,
++          uri: thumbnailFile.filePath,
++        })
++      }
++
++      addFiles(files || [])
++      setInitialGalleryItemIndex(index)
++      setIsGalleryOpen(true)
++    },
++    [thumbnailUrlState, name, thumbnailFileState]
++  )
++
++  const closeGallery = useCallback(() => {
++    setIsGalleryOpen(false)
++    setTimeout(() => {
++      clearUploadedFilesStore()
++    }, 200)
++  }, [])
++
++  const onExpiredFeedClick = useCallback(() => {
++    if (isCompanyExpired) {
++      router.navigate({
++        pathname: '/(withoutDrawer)/subscription',
++        params: { canGoBack: true },
++      })
++    } else if (isExpired) {
++      console.log('expired', JSON.stringify(project))
++      router.navigate({
++        pathname: '/(withoutDrawer)/subscription/contactCompany',
++        params: {
++          companyId: project?.company?.id,
++          projectId: project?.id,
++          companyName: project?.company?.name,
++          logoPath: project?.company?.logo?.filePath,
++        },
++      })
++    }
++  }, [isCompanyExpired, isExpired, project])
++
++  const linkPreview = useMemo(() => {
++    if (isValidUrl(linkState)) {
++      const domain = new URL(linkState).hostname.replace('www.', '')
++
++      return (
++        <Pressable onPress={() => Linking.openURL(linkState)}>
++          <Text variant={TextVariantTypes.DEFAULT_16} style={{ color: 'blue' }}>
++            {domain}
++          </Text>
++        </Pressable>
++      )
++    }
++
++    return <Text variant={TextVariantTypes.DEFAULT_16}>{linkState}</Text>
++  }, [linkState])
++
++  const previewImage = useMemo(() => {
++    if (editMode) {
++      return (
++        <View className="flex flex-col">
++          <Text variant={TextVariantTypes.NEUTRAL_14}>{t('ShoppingList.item.image')}</Text>
++          <TextInput
++            value={thumbnailUrlState}
++            onChangeText={setThumbnailUrlState}
++            className="h-40px w-full rounded-[8px] border border-lightNeutral bg-white px-10px "
++          />
++          <View className="border-0.5 my-2 w-full border-inactive" />
++          <ImagePicker
++            logoId={thumbnailFileState}
++            imagePreview={thumbnailFile?.filePreview}
++            setLogoId={setThumbnailFileState}
++            showLabel={false}
++          />
++        </View>
++      )
++    }
++    if (thumbnailUrlState && thumbnailUrlState.length > 0 && isValidUrl(thumbnailUrlState)) {
++      return (
++        <Pressable onPress={() => openGallery(0)}>
++          <View className="h-[300px] items-center justify-center">
++            <Image
++              source={{ uri: thumbnailUrlState }}
++              style={{
++                resizeMode: 'contain',
++                maxHeight: 300,
++              }}
++              className="flex-1 w-full rounded-[8px]"
++            />
++          </View>
++        </Pressable>
++      )
++    }
++
++    if (thumbnailFileState && thumbnailFile?.filePreview) {
++      return (
++        <Pressable onPress={() => openGallery(0)}>
++          <View className="h-[300px] items-center justify-center">
++            <Image
++              source={{ uri: thumbnailFile?.filePreview }}
++              style={{
++                resizeMode: 'contain',
++                maxHeight: 300,
++              }}
++              className="flex-1 w-full rounded-[8px]"
++            />
++          </View>
++        </Pressable>
++      )
++    }
++
++    return (
++      <View className="h-[300px] items-center justify-center">
++        <Image
++          source={require('@assets/img/noPicture.webp')}
++          style={{
++            resizeMode: 'contain',
++            maxWidth: 200,
++            maxHeight: 200,
++          }}
++        />
++      </View>
++    )
++  }, [thumbnailUrlState, thumbnailFileState, thumbnailFile, editMode])
++
++  const feedContent = useMemo(() => {
++    if (isExpired || isCompanyExpired) {
++      return (
++        <View className="p-4">
++          <View className="flex justify-between ">
++            <Text variant={TextVariantTypes.DEFAULT_16}>{name}</Text>
++
++            <View className="flex-row justify-between">
++              <Text variant={TextVariantTypes.DEFAULT_14}>{project.name}</Text>
++              {/* <View
++                className="h-16px w-16px rounded-[8px]"
++                style={{ backgroundColor: project.color }}
++              /> */}
++            </View>
++          </View>
++          <View className="border-0.5 my-2 w-full border-inactive" />
++
++          <View className="flex h-[200px] w-full items-center">
++            <Image
++              source={require('@assets/img/noContent.webp')}
++              style={{
++                resizeMode: 'contain',
++                maxWidth: 200,
++                maxHeight: 200,
++              }}
++            />
++          </View>
++
++          <View className="mb-4 ">
++            <Text className="w-full text-center" variant={TextVariantTypes.NEUTRAL_18}>
++              {t(isCompanyExpired ? 'Feed.expiredCompany' : 'Feed.expired')}
++            </Text>
++          </View>
++          <PrimaryButton
++            text={t(isCompanyExpired ? 'Feed.expiredCompanyButton' : 'Feed.expiredButton')}
++            onPress={onExpiredFeedClick}
++          />
++        </View>
++      )
++    }
++
++    return (
++      <View className="flex flex-col justify-between p-4 lg:flex-row">
++        <View className="flex w-full justify-between">
++          <Text variant={TextVariantTypes.NEUTRAL_14}>{t('ShoppingList.item.name')}</Text>
++          {!editMode && <Text variant={TextVariantTypes.DEFAULT_16}>{nameState}</Text>}
++          {editMode && (
++            <TextInput
++              value={nameState}
++              onChangeText={setNameState}
++              className="h-40px w-full rounded-[8px] border border-lightNeutral bg-white px-10px "
++            />
++          )}
++          <View className="border-0.5 my-2 w-full border-inactive" />
++          <View className="flex-row justify-between">
++            <Text variant={TextVariantTypes.DEFAULT_14}>{project.name}</Text>
++            {/* <View
++              className="h-16px w-16px rounded-[8px]"
++              style={{ backgroundColor: project.color }}
++            /> */}
++          </View>
++          <View className="border-0.5 my-2 w-full border-inactive" />
++          {previewImage}
++
++          <Text variant={TextVariantTypes.NEUTRAL_14}>{t('ShoppingList.item.price')}</Text>
++          {!editMode && <Text variant={TextVariantTypes.DEFAULT_16}>{priceState}</Text>}
++          {editMode && (
++            <TextInput
++              value={priceState}
++              onChangeText={setPriceState}
++              className="h-40px w-full rounded-[8px] border border-lightNeutral bg-white px-10px "
++              keyboardType="numeric"
++            />
++          )}
++
++          <Text variant={TextVariantTypes.NEUTRAL_14}>{t('ShoppingList.item.quantity')}</Text>
++          {!editMode && <Text variant={TextVariantTypes.DEFAULT_16}>{quantityState}</Text>}
++          {editMode && (
++            <TextInput
++              value={quantityState}
++              onChangeText={setQuantityState}
++              keyboardType="numeric"
++              className="h-40px w-full rounded-[8px] border border-lightNeutral bg-white px-10px"
++            />
++          )}
++
++          <Text variant={TextVariantTypes.NEUTRAL_14}>{t('ShoppingList.item.link')}</Text>
++          {!editMode && linkPreview}
++          {editMode && (
++            <TextInput
++              value={linkState}
++              onChangeText={setLinkState}
++              className="h-40px w-full rounded-[8px] border border-lightNeutral bg-white px-10px"
++            />
++          )}
++
++          <Text variant={TextVariantTypes.NEUTRAL_14}>{t('ShoppingList.item.description')}</Text>
++          {!editMode && <Text variant={TextVariantTypes.DEFAULT_16}>{descriptionState}</Text>}
++          {editMode && (
++            <TextInput
++              value={descriptionState}
++              onChangeText={setDescriptionState}
++              className="h-40px w-full rounded-[8px] border border-lightNeutral bg-white px-10px "
++            />
++          )}
++
++          <Text variant={TextVariantTypes.NEUTRAL_14}>{t('ShoppingList.item.promotion')}</Text>
++          {!editMode && <Text variant={TextVariantTypes.DEFAULT_16}>{promotionState}</Text>}
++          {editMode && (
++            <TextInput
++              value={promotionState}
++              onChangeText={setPromotionState}
++              className="h-40px w-full rounded-[8px] border border-lightNeutral bg-white px-10px "
++            />
++          )}
++
++          {!!tagsState?.length && <TagsFeedView tags={tagsState} />}
++
++          <View className="mt-4 flex flex-col">
++            <Pressable
++              className="mb-4 flex-row items-center"
++              onPress={() => editMode && setIsPurchasedState(!isPurchasedState)}>
++              <CheckBox checked={isPurchasedState} />
++              <Text variant={TextVariantTypes.INPUT_LABEL_14} className="px-3">
++                {t('ShoppingList.item.purchased')}
++              </Text>
++            </Pressable>
++          </View>
++
++          <View className="border-0.5 my-2 w-full border-inactive" />
++
++          {editModeAllowed && (
++            <>
++              <Pressable
++                className="mb-2 mt-2 h-40px w-full flex-row items-center justify-between rounded-[8px] border border-lightNeutral bg-white px-4 "
++                onPress={onEdit}>
++                <Text variant={TextVariantTypes.DEFAULT_14}>
++                  {t(editMode ? 'Projects.save' : 'Projects.edit')}
++                </Text>
++                <EditSquareIcon width={16} height={16} />
++              </Pressable>
++              <Pressable
++                className="mb-2 mt-2 h-40px w-full flex-row items-center justify-between rounded-[8px] border border-lightNeutral bg-white px-4 "
++                onPress={onRemoveItem}>
++                <Text variant={TextVariantTypes.DEFAULT_14}>{t('Projects.remove')}</Text>
++                <TrashIcon width={16} height={16} />
++              </Pressable>
++            </>
++          )}
++
++          {!editModeAllowed && role === UserRole.CLIENT && !isPurchasedState && (
++            <Pressable
++              className="mb-2 mt-2 h-40px w-full flex-row items-center justify-between rounded-[8px] border border-lightNeutral bg-white px-4 "
++              onPress={makePurchased}>
++              <Text variant={TextVariantTypes.DEFAULT_14}>
++                {t('ShoppingList.item.makeItPurchased')}
++              </Text>
++              <Image
++                className="h-[24px] w-[24px]"
++                source={PurchaseIcon}
++                style={{
++                  maxHeight: 24,
++                  maxWidth: 24,
++                }}
++              />
++            </Pressable>
++          )}
++        </View>
++      </View>
++    )
++  }, [
++    editMode,
++    project.name,
++    project.color,
++    isExpired,
++    isCompanyExpired,
++    onExpiredFeedClick,
++    nameState,
++    priceState,
++    quantityState,
++    linkState,
++    descriptionState,
++    promotionState,
++    isPurchasedState,
++    tagsState,
++    thumbnailUrlState,
++    thumbnailFileState,
++    linkPreview,
++    previewImage,
++    t,
++    formatDate,
++    isDescriptionOpen,
++    setIsDescriptionOpen,
++    openGallery,
++    saveProjectDetails,
++    sortedComments,
++    refetch,
++  ])
++  const truncatedName = useTruncateName(creator.name || t('Projects.unknownUser'), 12)
++  return (
++    <SafeAreaView className="flex-1 bg-mainBg">
++      <KeyboardAvoidingView
++        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
++        style={{ flex: 1 }}
++        keyboardVerticalOffset={Platform.OS === 'ios' ? 80 : 20}
++      >
++        {loading && (
++          <View className="flex-1 w-full items-center justify-center">
++            <Spinner status="warning" />
++          </View>
++        )}
++        <View className="absolute left-0 top-0 flex-1 w-full bg-black opacity-50" />
++        <ScrollView
++          ref={scrollingRef}
++          className="scrollbar-hide flex-1 backdrop-blur-sm"
++          contentContainerStyle={{
++            flexGrow: 1,
++            width: '100%',
++            alignItems: 'center',
++          }}>
++          <View className="lg:m-5 h-auto rounded-[8px] border border-inactive bg-mainBg px-2 lg:px-[24px] py-3 mx-2 w-[90%]">
++            <View className="mb-4 h-[48px] flex-row items-center justify-between border-b border-mainAccent px-5 pb-3">
++              <View className="flex flex-row items-center gap-1">
++                <Text variant={TextVariantTypes.BOLD_16}>{project.name}</Text>
++                <ArrowRightIcon width={12} height={12} fill="#EB590D" />
++                <Text variant={TextVariantTypes.DEFAULT_16}>{t('Journal.overview')}</Text>
++              </View>
++              <Pressable onPress={closeModal} className="h-10 w-10 items-start justify-center">
++                <CloseIcon />
++              </Pressable>
++            </View>
++            <View className="flex flex-col lg:flex-row justify-between px-2">
++              <View className="w-full lg:w-[48%]">
++                <Text variant={TextVariantTypes.BOLD_16} className="mb-2">
++                  {formatDateWithFullDay(date, i18n.language)}
++                </Text>
++                <View className="mb-2 flex-row items-center gap-3">
++                  <View className="h-24px w-32px items-center justify-center">
++                    <MemberAvatar
++                      picture={
++                        creatorPicture
++                          ? creatorPicture[4] === ':'
++                            ? `${creatorPicture?.slice(0, 4)}s${creatorPicture?.slice(4)}`
++                            : creatorPicture
++                          : ''
++                      }
++                      medium
++                    />
++                  </View>
++                  <Text variant={TextVariantTypes.DEFAULT_14}>
++                    {t('ShoppingList.item.title', {
++                      name: truncatedName,
++                    })}
++                  </Text>
++
++                  <View className="h-[1px] flex-1 bg-neutral" />
++                  <Text variant={TextVariantTypes.NEUTRAL_14}>
++                    {formatDateHoursAndMinutes(date, i18n.language)}
++                  </Text>
++                </View>
++
++                <View className="flex w-full flex-row">
++                  <View
++                    className="ml-[12px] h-full w-[6px] flex-shrink-0"
++                    style={{ backgroundColor: project.color }}
++                  />
++                  <View className="flex-1 pl-4">
++                    {loading && (
++                      <View className="absolute z-40 h-full w-100% items-center justify-center rounded-[8px] bg-a-gray">
++                        <Spinner status="warning" size="giant" />
++                      </View>
++                    )}
++                    {feedContent}
++                  </View>
++                </View>
++              </View>
++              <View className="w-full lg:w-[48%]">
++                {!isExpired && !isCompanyExpired && (
++                  <CommentsView
++                    type={FeedType.SHOPPING_ITEM}
++                    addComments={addComments}
++                    comments={sortedComments}
++                    project={project}
++                    feedTitle={""}
++                    feedId={id}
++                    refetchFeeds={() => {
++                      setUpdated(true)
++                    }}
++                    onAddComment={(comment) => {
++                      setSortedComments(sortComments([comment, ...sortedComments]))
++                    }
++                    }
++                    scrollingRef={scrollingRef as RefObject<ScrollView>}
++                    setIsCameraOpen={(isOpen) => setShowCamera?.(!isOpen)}
++                    commentText={commentText}
++                    setCommentText={setCommentText}
++                    isAddCommentModalOpen={isAddCommentModalOpen}
++                    setIsAddCommentModalOpen={setIsAddCommentModalOpen}
++                  />
++                )}
++              </View>
++            </View>
++
++            {isGalleryOpen && (
++              <GalleryView
++                isOpen={isGalleryOpen}
++                closeGallery={closeGallery}
++                initialIndex={initialGalleryItemIndex}
++              />
++            )}
++          </View>
++        </ScrollView>
++      </KeyboardAvoidingView>
++    </SafeAreaView>
++  )
++}
++
++export default ShoppingItemInnerModal
+diff --git a/src/components/ShoppingListContent/ShoppingItemModal.tsx b/src/components/ShoppingListContent/ShoppingItemModal.tsx
+index 5c3bf71..1334a99 100644
+--- a/src/components/ShoppingListContent/ShoppingItemModal.tsx
++++ b/src/components/ShoppingListContent/ShoppingItemModal.tsx
+@@ -41,6 +41,7 @@ import { TaskState } from "@config/model/taskState";
+ import AssigneePickerModal from "@components/TaskContent/AssigneePickerModal";
+ import { UserRole } from "@config/model/userRole";
+ import { useUserStore } from "@store/user";
++import ShoppingItemInnerModal from './ShoppingItemInnerModal'
+ 
+ interface Props extends ShoppingItemDTO {
+   editModeAllowed: boolean
+@@ -86,6 +87,10 @@ const ShoppingItemModal = ({
+   const addFiles = useUploadFilesStore((state) => state.addFiles)
+   const clearUploadedFilesStore = useUploadFilesStore((state) => state.clearStore)
+ 
++  const [showCamera, setShowCamera] = useState(false)
++  const [commentText, setCommentText] = useState('')
++  const [isAddCommentModalOpen, setIsAddCommentModalOpen] = useState(false)
++
+   const [nameState, setNameState] = useState(name)
+   const [priceState, setPriceState] = useState<string>(`${price}`)
+   const [quantityState, setQuantityState] = useState(`${quantity}`)
+@@ -585,7 +590,7 @@ const ShoppingItemModal = ({
+   ])
+   const truncatedName = useTruncateName(creator.name || t('Projects.unknownUser'), 12)
+   return (
+-    <Modal animationType="slide" transparent>
++    <Modal animationType="slide" transparent visible={isOpen && !showCamera}>
+       <View className="flex-1 bg-black/50 backdrop-blur-sm">
+         <SafeAreaView className="flex-1 bg-mainBg">
+         <KeyboardAvoidingView
+@@ -679,6 +684,11 @@ const ShoppingItemModal = ({
+                     setSortedComments(sortComments([comment, ...sortedComments]))}
+                   }
+                   scrollingRef={scrollingRef as RefObject<ScrollView>}
++                  setIsCameraOpen={(isOpen) => setShowCamera?.(!isOpen)}
++                  commentText={commentText}
++                  setCommentText={setCommentText}
++                  isAddCommentModalOpen={isAddCommentModalOpen}
++                  setIsAddCommentModalOpen={setIsAddCommentModalOpen}
+                 />
+               )}
+             </View>
+diff --git a/src/config/model/screens.ts b/src/config/model/screens.ts
+index d7c7067..0adf9b7 100644
+--- a/src/config/model/screens.ts
++++ b/src/config/model/screens.ts
+@@ -6,11 +6,12 @@ export enum Screens {
+   OVERVIEW = 'OVERVIEW',
+   MEMBERS = 'MEMBERS',
+   DOCS = 'DOCS',
+-  SHARE = 'SHARE',
+   TASKS = 'TASKS',
+-  REVIEWS = 'REVIEWS',
+   SHOPPINT_LIST = 'SHOPPING_LIST',
++  REVIEWS = 'REVIEWS',
+   SETTINGS = 'SETTINGS',
++
++  SHARE = 'SHARE',
+   CLIENT_REQUESTS = 'CLIENT_REQUESTS',
+   EXPENSES = 'EXPENSES',
+ }
+diff --git a/src/services/notification.ts b/src/services/notification.ts
+index d590dc1..3802f30 100644
+--- a/src/services/notification.ts
++++ b/src/services/notification.ts
+@@ -21,6 +21,10 @@ export interface RemoteNotificationData {
+   fileId?: string
+   taskId?: string
+   notificationId?: string
++  shoppingItemId?: string
++  reviewId?: string
++  clientRequestId?: string
++  expenseId?: string
+ }
+ 
+ export interface NotificationClickContent {
+@@ -225,7 +229,7 @@ export const useNotifications = () => {
+ 
+       console.log('PKB734 navigateToNotifications 2 ', notificationData)
+       if (notificationData) {
+-        const notificationPath = NotificationTypeToScreen[notificationData.type]
++        const notificationPath = NotificationTypeToScreen[notificationData.type as NotificationType]
+         const notification = JSON.stringify({ data: notificationData })
+         console.log('PKB734 navigateToNotifications path ', notificationPath)
+         if (notificationPath) {
+-- 
+2.39.5 (Apple Git-154)
+

@@ -1,0 +1,13 @@
+<svg
+        xmlns="http://www.w3.org/2000/svg"
+        width="24" height="24" viewBox="0 0 24 24"
+        role="img" aria-labelledby="title-msg-read-solid"
+>
+    <!-- Message bubble -->
+    <rect x="4" y="4" width="16" height="12" rx="3" fill="#fff"/>
+    <path d="M8 16v4l4-4z" fill="#fff"/>
+
+    <path d="M13 12.5l2 2 3.5-4.5"
+          fill="none" stroke="#000" stroke-width="1.8"
+          stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

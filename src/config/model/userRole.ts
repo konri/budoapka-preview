@@ -1,0 +1,8 @@
+export enum UserRole {
+  CLIENT = 'CLIENT',
+  OWNER = 'OWNER',
+  COOPERATOR = 'COOPERATOR',
+  ADMIN = 'ADMIN',
+  DISACTIVE = 'DISACTIVE',
+  NEW_USER = 'NEW_USER',
+}

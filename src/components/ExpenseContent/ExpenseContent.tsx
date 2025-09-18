@@ -1,0 +1,396 @@
+import { useLazyQuery } from '@apollo/client'
+import AddProjectIcon from '@assets/icons/add_project.svg'
+import ScrollUpIcon from '@assets/icons/scrollUp.svg'
+import SearchIcon from '@assets/icons/search.svg'
+import PostExpenseModal from '@components/ExpenseContent/PostExpenseModal'
+import CustomIconWithAmount from '@components/Filters/CustomIconWithAmount'
+import DateRangeSelector, { formatDateWithFullDay } from '@components/Filters/DateRangeSelector'
+import FiltersModal from '@components/Filters/FiltersModal'
+import { useFilterContext } from '@components/Filters/FiltersProvider'
+import { useNotificationContext } from '@components/Notifications/NotificationProvider'
+import Feed, { FeedType } from '@components/OverviewScreen/Feed'
+import { useTagsDataContext } from '@components/Tags/TagsProvider'
+import InputWithLabel from '@components/shared/InputWithLabel'
+import Text from '@components/shared/Text'
+import { Screens } from '@config/model/screens'
+import { UserRole } from '@config/model/userRole'
+import { TextVariantTypes } from '@constants/textVariants'
+import { useUserStore } from '@store/user'
+import { Spinner } from '@ui-kitten/components'
+import { differenceInDays, startOfDay } from 'date-fns'
+import { useLocalSearchParams } from 'expo-router'
+import i18n from 'i18next'
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import {
+  ActivityIndicator,
+  SectionList,
+  Image,
+  Pressable,
+  RefreshControl,
+  View,
+  StyleSheet,
+} from 'react-native'
+import Toast from 'react-native-toast-message'
+
+import { ExpenseDTO, GET_EXPENSES, GetAllExpensesResponse } from '@/apollo/queries/expense.schema'
+import { ProjectDTO } from '@/apollo/queries/projects.schema'
+import { isNotificationToScreen } from '@/services/notification'
+import { useDebounce } from '@/services/useDebounce'
+
+interface JournalContentProps {
+  projects: ProjectDTO[]
+}
+
+const ExpenseContent = ({ projects }: JournalContentProps) => {
+  const { t } = useTranslation()
+  const { role } = useUserStore((state) => state)
+
+  const { id } = useLocalSearchParams<{ id?: string }>()
+
+  const { setSelectedProjectId: setSelectedProjectIdForTags, loading: tagsLoading } =
+    useTagsDataContext()
+  const [loadingMore, setLoadingMore] = useState(false)
+  const [selectedProjectId, setSelectedProjectId] = useState<string>(
+    id ? id : projects.length ? projects[0].id : ''
+  )
+  const initialRender = useRef(true)
+  const [feeds, setFeeds] = useState<ExpenseDTO[]>([])
+  const [refreshing, setRefreshing] = useState(false)
+
+  const [showScrollToTop, setShowScrollToTop] = useState(false)
+  const flatListRef = useRef<SectionList>(null)
+
+  const handleScroll = (event: any) => {
+    const currentOffset = event.nativeEvent.contentOffset.y
+    setShowScrollToTop(currentOffset > 100) // Show button after scrolling down 100px
+  }
+
+  const scrollToTop = () => {
+    flatListRef.current?.scrollToLocation({
+      sectionIndex: 0, // First section
+      itemIndex: 0, // First item
+      animated: true, // Smooth scrolling
+    })
+  }
+
+  const [showFiltersModal, setShowFiltersModal] = useState(false)
+  const { notificationType, notificationId } = useNotificationContext()
+
+  const { search, creationDate, selectedTags, hasFiles, setSearch, setCreationDate, clearFilter } =
+    useFilterContext()
+
+  useEffect(() => {
+    if (id && id !== selectedProjectId) {
+      setSelectedProjectId(id)
+    }
+  }, [id])
+
+  const [executeQuery, { data, loading: journalLoading, error, refetch }] =
+    useLazyQuery<GetAllExpensesResponse>(GET_EXPENSES, {
+      fetchPolicy: 'network-only', // Always fetch fresh data from the backend
+      nextFetchPolicy: 'network-only', // Ensure subsequent queries also fetch fresh data
+    })
+
+  useEffect(() => {
+    setFeeds(data?.getExpenses?.items || [])
+  }, [data])
+
+  useEffect(() => {
+    if (selectedProjectId) {
+      clearFilter()
+      setSelectedProjectIdForTags(selectedProjectId)
+      executeQuery({
+        variables: {
+          projectId: selectedProjectId,
+          search: search && search.length ? search : '',
+          fromDate: creationDate && creationDate.length > 0 ? creationDate[0] : undefined,
+          toDate: creationDate && creationDate.length > 0 ? creationDate[1] : undefined,
+          skip: 0,
+        },
+      })
+    }
+  }, [selectedProjectId, executeQuery])
+
+  const onRefresh = useCallback(() => {
+    if (initialRender.current) {
+      initialRender.current = false
+      return
+    }
+    console.log('onRefresh')
+    setRefreshing(true)
+    executeQuery({
+      variables: {
+        projectId: selectedProjectId,
+        search: search && search.length ? search : '',
+        fromDate: creationDate && creationDate.length > 0 ? creationDate[0] : undefined,
+        toDate: creationDate && creationDate.length > 0 ? creationDate[1] : undefined,
+        skip: 0,
+      },
+    }).then((x) => {
+      setFeeds(x?.data?.getExpenses.items || [])
+      setRefreshing(false)
+    })
+  }, [selectedProjectId, search, creationDate, selectedTags, hasFiles])
+
+  const fetchMoreData = async () => {
+    if (
+      data?.getExpenses.items.length &&
+      !loadingMore &&
+      data?.getExpenses.items.length < data.getExpenses.total
+    ) {
+      setLoadingMore(true)
+
+      await executeQuery({
+        variables: {
+          projectId: selectedProjectId,
+          search: search && search.length ? search : '',
+          fromDate: creationDate && creationDate.length > 0 ? creationDate[0] : undefined,
+          toDate: creationDate && creationDate.length > 0 ? creationDate[1] : undefined,
+          skip: data.getExpenses.items.length,
+        },
+      })
+
+      setLoadingMore(false)
+    }
+  }
+
+  useEffect(() => {
+    if (error) {
+      console.error(error)
+      Toast.show({
+        type: 'error',
+        text1: t('Expense.get.error'),
+        position: 'bottom',
+      })
+    }
+  }, [error])
+
+  useEffect(() => {
+    if (
+      notificationId &&
+      notificationType &&
+      isNotificationToScreen(Screens.EXPENSES, notificationType)
+    ) {
+      onRefresh()
+    }
+  }, [notificationType, notificationId])
+
+  const [isPostUpdateModalShow, setIsPostUpdateModalShow] = useState(false)
+  const [isImageLoading, setIsImageLoading] = useState(true)
+
+  const onApplyFilters = () => {
+    setShowFiltersModal(false)
+    onRefresh()
+  }
+  const debouncedGettingProjects = useDebounce(onApplyFilters, 1000)
+
+  useEffect(() => {
+    debouncedGettingProjects()
+  }, [search, creationDate, selectedTags, hasFiles])
+
+  const onAddAction = () => {
+    setIsPostUpdateModalShow(true)
+  }
+
+  const amount = useMemo(() => {
+    if (
+      (search && search.length) ||
+      (creationDate && creationDate.length > 0) ||
+      (selectedTags && selectedTags.length) ||
+      hasFiles != undefined
+    ) {
+      return data?.getExpenses?.total
+        ? data?.getExpenses?.total > 99
+          ? 99
+          : data?.getExpenses.total
+        : 0
+    }
+    return undefined
+  }, [search, creationDate, data])
+
+  const handleSearchChange = useCallback(
+    (value: string) => {
+      setSearch(value)
+    },
+    [setSearch]
+  )
+
+  const sectionData = useMemo(() => {
+    const formatCreatedDate = (createdAt: Date) => {
+      const currentDate = startOfDay(new Date())
+      const createdDate = startOfDay(new Date(createdAt))
+
+      const dayDifference = differenceInDays(currentDate, createdDate)
+
+      if (dayDifference === 0) {
+        return `${t('Journal.today')}, ${formatDateWithFullDay(createdDate, i18n.language)}`
+      } else if (dayDifference === 1) {
+        return `${t('Journal.yesterday')}, ${formatDateWithFullDay(createdDate, i18n.language)}`
+      } else {
+        return formatDateWithFullDay(createdDate, i18n.language)
+      }
+    }
+    const groupedFeeds = feeds.reduce((groups, feed) => {
+      const date = formatCreatedDate(new Date(feed.createdAt))
+
+      if (!groups[date]) {
+        groups[date] = []
+      }
+
+      groups[date].push(feed)
+
+      return groups
+    }, {})
+
+    return Object.keys(groupedFeeds).map((key) => ({
+      title: key,
+      data: groupedFeeds[key],
+    }))
+  }, [feeds, t])
+
+  const Header = useMemo(() => {
+    return (
+      <View className="flex-row items-start justify-between">
+        <View className="hidden w-full flex-col lg:flex xl:w-auto">
+          <Text variant={TextVariantTypes.BOLD_16}>{t('Projects.filters.title')}</Text>
+          <View className="flex w-full flex-col items-start gap-2 lg:w-auto lg:flex-row">
+            <View className="w-full lg:w-[200px]">
+              <InputWithLabel
+                placeholder={t('Project.filter.search.placeholder')}
+                iconLeft={<SearchIcon />}
+                value={search}
+                handleValueChange={handleSearchChange}
+                height={38}
+              />
+            </View>
+            <View className="-mr-3 w-full lg:w-[220px]">
+              <DateRangeSelector
+                dateRanges={creationDate}
+                onSelect={(dateRanges) => setCreationDate(dateRanges)}
+              />
+            </View>
+              <CustomIconWithAmount
+                amount={amount}
+                open={() => setShowFiltersModal(true)}
+              />
+            {(role === UserRole.OWNER || role === UserRole.COOPERATOR) && (
+              <View className="flex w-[150px]">
+                <Pressable
+                  onPress={onAddAction}
+                  className="h-[38px] flex w-auto flex-row items-center justify-center gap-1 rounded-[8px] bg-mainAccent px-2 ">
+                  <Text variant={TextVariantTypes.WHITE_17}>{t('Expense.add')}</Text>
+                  <AddProjectIcon />
+                </Pressable>
+              </View>
+            )}
+          </View>
+        </View>
+        <View className="flex w-full flex-row items-end justify-end gap-2 lg:hidden">
+          <View className="flex flex-row gap-2">
+            <CustomIconWithAmount amount={amount} open={() => setShowFiltersModal(true)} />
+          </View>
+        </View>
+      </View>
+    )
+  }, [search, creationDate, amount, t])
+
+  return (
+        <View className="flex flex-1 w-full flex-row justify-between px-2 lg:px-0 xl:gap-2 ">
+        <View className="w-full flex-1 lg:w-[480px] xl:w-auto  xl:pr-5">
+          {journalLoading || tagsLoading ? (
+            <View className="flex-1 w-full items-center justify-center">
+            <Spinner size="large" status="basic" />
+          </View>
+        ) : (
+          <SectionList
+            ref={flatListRef}
+            onScroll={handleScroll}
+            sections={sectionData}
+            keyExtractor={(item) => item.id}
+            renderItem={({ item }) => (
+              <Feed
+                key={item.id}
+                {...item}
+                type={FeedType.EXPENSE}
+                typeExpense={item.type}
+                showProjectDetails={false}
+                showCreatedAt={false}
+                showComments={false}
+                refetchFeeds={onRefresh}
+              />
+            )}
+            renderSectionHeader={({ section: { title } }) => (
+              <Text variant={TextVariantTypes.BOLD_24} className="mb-3">
+                {title}
+              </Text>
+            )}
+            onEndReached={fetchMoreData}
+            ListHeaderComponent={Header}
+            contentContainerStyle={{ paddingBottom: 150 }}
+            ListEmptyComponent={
+              <View>
+                <View className="h-[300px] items-center justify-center">
+                  {isImageLoading && <Spinner size="large" status="warning" />}
+                  <Image
+                    source={require('@assets/img/noContent.webp')}
+                    style={{
+                      resizeMode: 'contain',
+                      maxWidth: 200,
+                      maxHeight: 200,
+                    }}
+                    onLoad={() => setIsImageLoading(false)}
+                  />
+                  <Text className="w-full text-center" variant={TextVariantTypes.NEUTRAL_18}>
+                    {t('ClientRequest.empty')}
+                  </Text>
+                </View>
+              </View>
+            }
+            refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
+            ListFooterComponent={() => (loadingMore ? <ActivityIndicator size="large" /> : null)}
+          />
+        )}
+
+        {showScrollToTop && (
+          <Pressable style={styles.scrollToTopButton} onPress={scrollToTop}>
+            <ScrollUpIcon />
+          </Pressable>
+        )}
+
+        {(role === UserRole.OWNER || role === UserRole.COOPERATOR) && (
+          <Pressable
+            onPress={onAddAction}
+            className="absolute bottom-[24px] left-[64px] h-[40px] w-auto flex-row items-center justify-center gap-1 self-end rounded-[8px] bg-mainAccent px-2 lg:hidden xl:m-0 ">
+            <Text variant={TextVariantTypes.WHITE_17}>{t('Expense.add')}</Text>
+            <AddProjectIcon />
+          </Pressable>
+        )}
+      </View>
+
+      <PostExpenseModal
+        isOpen={isPostUpdateModalShow}
+        setIsOpen={setIsPostUpdateModalShow}
+        selectedProjectId={selectedProjectId}
+        projects={projects}
+        onDone={onRefresh}
+      />
+      <FiltersModal
+        isOpen={showFiltersModal}
+        onApply={onApplyFilters}
+        searchShow
+        creationDateShow
+      />
+    </View>
+  )
+}
+
+const styles = StyleSheet.create({
+  scrollToTopButton: {
+    position: 'absolute',
+    bottom: 0,
+    right: 0,
+  },
+})
+
+export default ExpenseContent
